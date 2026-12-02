@@ -343,10 +343,12 @@
 
         <div>
           <h4 class="font-bold text-slate-100 uppercase tracking-wider text-xs mb-1">Datenschutzhinweise (DSGVO)</h4>
-          <p class="text-slate-400 space-y-1">
-            <span>• <strong>GPS-Standort:</strong> Die Ermittlung des Standorts erfolgt direkt und ausschließlich auf deinem Endgerät im Webbrowser. Es werden keine permanenten Bewegungsprofile auf eigenen Servern gespeichert.</span><br>
-            <span>• <strong>Push-Benachrichtigungen:</strong> Für die Auslieferung von Wetterwarnungen wird der Dienst OneSignal verwendet. Es werden lediglich technische Geräte-IDs zur Zustellung verarbeitet.</span><br>
-            <span>• <strong>Hosting:</strong> Die Bereitstellung erfolgt über GitHub Pages (GitHub Inc.). Beim Abruf werden serverbedingt standardmäßige Verbindungsdaten (z. B. IP-Adresse in Logfiles) verarbeitet.</span>
+          <p class="text-slate-400 space-y-1.5">
+            <span>• <strong>Standortzugriff (Vordergrund &amp; Hintergrund / „Standort immer“):</strong> WetterPilot Pro erfasst deinen GPS-Standort sowohl bei geöffneter App als auch im Hintergrund („Standort immer“), selbst wenn die App geschlossen ist oder nicht aktiv genutzt wird. Dies ist erforderlich, um deinen aktuellen Aufenthaltsort automatisch zu erkennen und dich rechtzeitig per Push-Mitteilung vor lokalen Unwettern des Deutschen Wetterdienstes (DWD) zu warnen. Die Koordinaten werden ausschließlich zur Ermittlung des Ortsnamens (über OpenStreetMap/Nominatim) sowie zum Abgleich mit den regionalen Wetter- und Warndaten (über Cloudflare Workers / Bright Sky / Open-Meteo) verwendet. Es werden keine Bewegungsprofile erstellt oder dauerhaft auf Servern gespeichert.</span><br>
+            <span>• <strong>Geräte in der Nähe (Bluetooth / WLAN-Umgebung):</strong> Die Berechtigung „Geräte in der Nähe“ wird ausschließlich technisch durch das Android-System (Standortdienste / Google Play Services) genutzt, um die Standortgenauigkeit zu verbessern und die Hintergrund-Standortaktualisierung zuverlässig auszuführen. Es werden weder fremde Geräte ausgelesen noch Bluetooth- oder WLAN-Gerätedaten an Server übertragen oder gespeichert.</span><br>
+            <span>• <strong>Push-Benachrichtigungen:</strong> Für die Auslieferung von Wetterwarnungen wird der Dienst OneSignal verwendet. Es werden lediglich technische Geräte-IDs und gerundete Koordinaten zur Zustellung verarbeitet.</span><br>
+            <span>• <strong>Hosting:</strong> Die Bereitstellung erfolgt über GitHub Pages (GitHub Inc.). Beim Abruf werden serverbedingt standardmäßige Verbindungsdaten (z. B. IP-Adresse in Logfiles) verarbeitet.</span><br>
+            <span>• <strong>Widerruf &amp; Betroffenenrechte:</strong> Du kannst die Standortfreigabe sowie Push-Benachrichtigungen jederzeit in den Android-App-Einstellungen widerrufen. Nach der DSGVO stehen dir zudem die Rechte auf Auskunft, Berichtigung, Löschung sowie Beschwerde bei einer Datenschutzaufsichtsbehörde zu.</span>
           </p>
         </div>
       </div>
