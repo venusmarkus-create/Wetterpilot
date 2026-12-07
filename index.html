@@ -336,8 +336,8 @@
           <h4 class="font-bold text-slate-100 uppercase tracking-wider text-xs mb-1">Wetterdaten & Urheberrecht</h4>
           <p class="text-slate-400">
             WetterPilot Pro ist ein privates, nicht-kommerzielles Web-Projekt zur Visualisierung von Wetter- und Unwetterdaten.<br>
-            • Wetterwarnungen & Stationsmessungen: Deutscher Wetterdienst (DWD) / Bright Sky (Open Data)<br>
-            • Prognosemodelle & Vorhersagen: Open-Meteo API
+• Wetterwarnungen & Stationsmessungen: Deutscher Wetterdienst (DWD) / Bright Sky (Open Data)<br>
+• Prognosemodelle & Vorhersagen: Open-Meteo API
           </p>
         </div>
 
@@ -1409,7 +1409,9 @@
           const formatWarnTime = (iso) => {
             if (!iso) return "";
             const d = new Date(iso);
-            return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + " Uhr";
+            const weekday = d.toLocaleDateString('de-DE', { weekday: 'long' });
+            const time = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+            return `${weekday}, ${time} Uhr`;
           };
 
           const startDate = hauptWarnung.effective ? new Date(hauptWarnung.effective) : null;
