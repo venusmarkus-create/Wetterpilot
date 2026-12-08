@@ -673,7 +673,6 @@
       'ecmwf_ifs': 'Das Europäische Zentrum für mittelfristige Wettervorhersage (ECMWF) gilt weltweit als Goldstandard für verlässliche Wettertrends.'
     };
 
-    // Meteoalarm Feed-Zuordnung nach ISO-Ländercode (für Europa außerhalb Deutschlands)
     const meteoalarmCountrySlugs = {
       'at': 'austria',
       'be': 'belgium',
@@ -1259,10 +1258,8 @@
       }
     }
 
-    // Meteoalarm Europa-Abruf (wird automatisch für europäische Orte außerhalb Deutschlands genutzt)
     async function fetchMeteoalarmAlerts(lat, lon, fallbackCityName) {
       try {
-        // 1. Land & Region über Nominatim ermitteln (mit englischen Begriffen für Abgleich gegen Meteoalarm areaDesc)
         const geoRes = await fetch(
           `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&zoom=10&format=json&addressdetails=1&accept-language=en`
         );
@@ -1271,7 +1268,7 @@
         const addr = geoData.address || {};
         const cc = (addr.country_code || "").toLowerCase();
 
-        // Deutschland bleibt exklusiv bei BrightSky (DWD)
+        // Deutschland bleibt exklusiv bei BrightSky
         if (!cc || cc === "de" || !meteoalarmCountrySlugs[cc]) {
           return [];
         }
@@ -1289,7 +1286,6 @@
         const entries = Array.from(xmlDoc.querySelectorAll("entry"));
         if (entries.length === 0) return [];
 
-        // Suchbegriffe für den lokalen Standort (Stadt, Bezirk, Bundesland/Provinz)
         const cleanFallback = (fallbackCityName || "").split("(")[0].split(",")[0].trim().toLowerCase();
         const locationTokens = [
           addr.city,
@@ -1321,12 +1317,11 @@
           const areaDesc = getCapTag(entry, "areaDesc");
           const areaLower = areaDesc.toLowerCase();
 
-          // Prüfen, ob die Meteoalarm-Region zum aktuellen Ort passt
           const isMatch = locationTokens.some(tok => areaLower.includes(tok));
           if (!isMatch) continue;
 
-          const capSeverity = getCapTag(entry, "severity"); // Extreme, Severe, Moderate, Minor
-          const awarenessLevel = getCapTag(entry, "awareness_level"); // z. B. "2; yellow; Moderate"
+          const capSeverity = getCapTag(entry, "severity");
+          const awarenessLevel = getCapTag(entry, "awareness_level");
           let severity = "Moderate";
 
           if (capSeverity === "Extreme" || awarenessLevel.startsWith("4")) {
@@ -1529,7 +1524,7 @@
         const warningBox = document.getElementById('weatherWarningBox');
         const jetzt = new Date();
 
-        // 1. Zuerst BrightSky (DWD) für Deutschland abfragen
+        // 1. BrightSky für Deutschland abfragen
         let warnData = { alerts: [] };
         try {
           const warnRes = await fetch(`https://api.brightsky.dev/alerts?lat=${lat}&lon=${lon}`);
@@ -1540,7 +1535,6 @@
           console.warn("BrightSky Warn-Abruf Fehler:", err);
         }
 
-        // Abgelaufene DWD-Warnungen ausfiltern
         let aktiveWarnungen = (warnData && warnData.alerts ? warnData.alerts : [])
           .filter(alert => {
             if (!alert.expires) return true;
@@ -1548,13 +1542,12 @@
           })
           .map(alert => ({ ...alert, source: "DWD / BrightSky" }));
 
-        // 2. Falls BrightSky keine Warnungen liefert (z. B. außerhalb Deutschlands), Meteoalarm für Europa prüfen
+        // 2. Meteoalarm-Fallback für Europa (wenn BrightSky keine Warnungen hat)
         if (aktiveWarnungen.length === 0) {
           aktiveWarnungen = await fetchMeteoalarmAlerts(lat, lon, name);
         }
 
         if (aktiveWarnungen.length > 0) {
-          // 3. Sortieren: Höchste Warnstufe zuerst, bei gleicher Stufe die längste Laufzeit zuerst
           const severityRank = { "Extreme": 4, "Severe": 3, "Moderate": 2, "Minor": 1 };
           aktiveWarnungen.sort((a, b) => {
             const rankDiff = (severityRank[b.severity] || 0) - (severityRank[a.severity] || 0);
@@ -1562,7 +1555,6 @@
             return new Date(b.expires || 0) - new Date(a.expires || 0);
           });
 
-          // 4. Nur eine einzige Hauptwarnung behalten
           const hauptWarnung = aktiveWarnungen[0];
 
           warningBox.innerHTML = '';
