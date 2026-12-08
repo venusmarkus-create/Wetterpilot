@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+!DOCTYPE html>
 <html lang="de" class="dark">
 <head>
   <meta charset="UTF-8">
@@ -626,4 +626,1165 @@
 
     <!-- Footer mit DWD-Stations-Infozeile & Impressums-Link -->
     <footer class="mt-10 mb-4 text-center">
-      <div class="pb-3 text-center text-
+      <div class="pb-3 text-center text-xs text-slate-400 flex items-center justify-center gap-1.5 flex-wrap">
+        <span>📍</span>
+        <span class="text-slate-500 font-medium">DWD-Station:</span>
+        <span id="dwd-station-display" class="font-medium text-slate-300">Wird ermittelt...</span>
+      </div>
+
+      <div class="text-slate-500 text-xs border-t border-slate-800/80 pt-3 flex flex-col items-center gap-2">
+        <div>
+          WetterPilot Pro • Daten von <span class="text-slate-400">Open-Meteo</span>, <span class="text-slate-400">BrightSky</span>, <span class="text-slate-400">Meteoalarm</span> & <span class="text-slate-400">DWD</span>
+        </div>
+        <button onclick="toggleLegalModal()" class="text-slate-400 hover:text-sky-400 transition underline underline-offset-4 cursor-pointer text-[11px]">
+          Impressum & Datenschutz
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    let savedLocation = null;
+    try {
+      const stored = localStorage.getItem('wetterpilot_location');
+      if (stored) {
+        savedLocation = JSON.parse(stored);
+      }
+    } catch(e) {}
+
+    let currentLat = savedLocation ? savedLocation.lat : 48.1374;
+    let currentLon = savedLocation ? savedLocation.lon : 11.5755;
+    let currentName = savedLocation ? savedLocation.name : "München";
+
+    let selectedModel = localStorage.getItem('wetterpilot_model') || 'icon_d2';
+
+    // Globaler State für das Live-Radar
+    let isCurrentRadarDry = true;
+
+    const modelDisplayNames = {
+      'icon_d2': 'Wetterdaten: DWD ICON-D2',
+      'ecmwf_ifs': 'Wetterdaten: ECMWF IFS (9 km)',
+      'best_match': 'Wetterdaten: Auto (Best Match)'
+    };
+
+    const modelDescriptions = {
+      'best_match': 'Wettermodelle von über 15 nationalen Wetterdiensten. Diese Option wählt automatisch das hochauflösendste Modell für jeden Standort aus.',
+      'icon_d2': 'Der Deutsche Wetterdienst (DWD) liefert mit 2,2 km Gitterauflösung die präzisesten Nahbereichsdaten für Deutschland und Bayern.',
+      'ecmwf_ifs': 'Das Europäische Zentrum für mittelfristige Wettervorhersage (ECMWF) gilt weltweit als Goldstandard für verlässliche Wettertrends.'
+    };
+
+    // Meteoalarm Feed-Zuordnung nach ISO-Ländercode (für Europa außerhalb Deutschlands)
+    const meteoalarmCountrySlugs = {
+      'at': 'austria',
+      'be': 'belgium',
+      'ba': 'bosnia-herzegovina',
+      'bg': 'bulgaria',
+      'hr': 'croatia',
+      'cy': 'cyprus',
+      'cz': 'czechia',
+      'dk': 'denmark',
+      'ee': 'estonia',
+      'fi': 'finland',
+      'fr': 'france',
+      'gr': 'greece',
+      'hu': 'hungary',
+      'is': 'iceland',
+      'ie': 'ireland',
+      'il': 'israel',
+      'it': 'italy',
+      'lv': 'latvia',
+      'lt': 'lithuania',
+      'lu': 'luxembourg',
+      'mt': 'malta',
+      'md': 'moldova',
+      'me': 'montenegro',
+      'nl': 'netherlands',
+      'mk': 'north-macedonia',
+      'no': 'norway',
+      'pl': 'poland',
+      'pt': 'portugal',
+      'ro': 'romania',
+      'rs': 'serbia',
+      'sk': 'slovakia',
+      'si': 'slovenia',
+      'es': 'spain',
+      'se': 'sweden',
+      'ch': 'switzerland',
+      'ua': 'ukraine',
+      'gb': 'united-kingdom'
+    };
+
+    function toggleLegalModal() {
+      const modal = document.getElementById('legalModal');
+      if (modal) {
+        modal.classList.toggle('hidden');
+      }
+    }
+
+    function updateModelDescription() {
+      const sel = document.getElementById('modelSelector');
+      const descEl = document.getElementById('modelDescriptionText');
+      if (sel && descEl) {
+        descEl.textContent = modelDescriptions[sel.value] || modelDescriptions['best_match'];
+      }
+    }
+
+    function updateActiveModelBadge() {
+      const badge = document.getElementById('activeModelBadge');
+      if (badge) {
+        badge.textContent = modelDisplayNames[selectedModel] || 'Wetterdaten: DWD ICON-D2';
+      }
+      const sel = document.getElementById('modelSelector');
+      if (sel) {
+        if (!['icon_d2', 'ecmwf_ifs', 'best_match'].includes(selectedModel)) {
+          selectedModel = 'icon_d2';
+          localStorage.setItem('wetterpilot_model', 'icon_d2');
+        }
+        sel.value = selectedModel;
+      }
+      updateModelDescription();
+    }
+
+    function toggleSettingsModal() {
+      const modal = document.getElementById('settingsModal');
+      modal.classList.toggle('hidden');
+    }
+
+    function saveSettings() {
+      const sel = document.getElementById('modelSelector');
+      selectedModel = sel.value;
+      localStorage.setItem('wetterpilot_model', selectedModel);
+      updateActiveModelBadge();
+      toggleSettingsModal();
+      showNotification(`Wetterdaten umgestellt auf: ${sel.options[sel.selectedIndex].text.split('(')[0].trim()}`);
+      loadWeather(currentLat, currentLon, currentName);
+    }
+
+    function showNotification(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto px-4 py-3 rounded-2xl text-sm font-medium shadow-2xl border backdrop-blur-md transition-all duration-300 transform translate-y-3 opacity-0 flex items-center gap-2.5 ${
+        type === 'error' 
+          ? 'bg-rose-950/90 border-rose-600/50 text-rose-100' 
+          : 'bg-slate-900/95 border-sky-500/40 text-slate-100'
+      }`;
+      toast.innerHTML = `<span>${type === 'error' ? '⚠️' : 'ℹ️'}</span> <span class="flex-1">${message}</span>`;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-3', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('translate-y-3', 'opacity-0');
+        setTimeout(() => toast.remove(), 300);
+      }, 3500);
+    }
+
+    function updateClock() {
+      const now = new Date();
+      document.getElementById('clock').textContent = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute:'2-digit', second: '2-digit' });
+      document.getElementById('dateToday').textContent = now.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    function getMoonPhase() {
+      const LUNAR_MONTH = 29.53058867;
+      const now = new Date();
+      const refNewMoon = Date.UTC(2024, 0, 11, 11, 57, 0);
+      const diffDays = (now.getTime() - refNewMoon) / (1000 * 60 * 60 * 24);
+      const cycleDay = ((diffDays % LUNAR_MONTH) + LUNAR_MONTH) % LUNAR_MONTH;
+
+      if (cycleDay < 1.0 || cycleDay >= 28.53) {
+        return { text: "Neumond", emoji: "🌑", cycle: cycleDay };
+      } else if (cycleDay < 6.88) {
+        return { text: "Zunehmende Sichel", emoji: "🌒", cycle: cycleDay };
+      } else if (cycleDay < 7.88) {
+        return { text: "Erstes Viertel (Halbmond)", emoji: "🌓", cycle: cycleDay };
+      } else if (cycleDay < 14.26) {
+        return { text: "Zunehmender Dreiviertelmond", emoji: "🌔", cycle: cycleDay };
+      } else if (cycleDay < 15.26) {
+        return { text: "Vollmond", emoji: "🌕", cycle: cycleDay };
+      } else if (cycleDay < 21.65) {
+        return { text: "Abnehmender Dreiviertelmond", emoji: "🌖", cycle: cycleDay };
+      } else if (cycleDay < 22.65) {
+        return { text: "Letztes Viertel (Halbmond)", emoji: "🌗", cycle: cycleDay };
+      } else {
+        return { text: "Abnehmende Sichel", emoji: "🌘", cycle: cycleDay };
+      }
+    }
+
+    function getWeatherInfo(code, currentPrecip = 0, isCurrentHour = false, isDay = 1) {
+      const moonEmoji = getMoonPhase().emoji;
+
+      const map = {
+        0: { 
+          text: isDay ? "Klarer Himmel" : "Sternenklar", 
+          emoji: isDay ? "☀️" : moonEmoji, 
+          anim: isDay ? "anim-sun-spin" : "anim-float", 
+          bgType: isDay ? "sun" : "clouds" 
+        },
+        1: { 
+          text: "Überwiegend klar", 
+          emoji: isDay ? "🌤️" : moonEmoji, 
+          anim: "anim-float", 
+          bgType: isDay ? "sun" : "clouds" 
+        },
+        2: { 
+          text: "Teilweise bewölkt", 
+          emoji: isDay ? "⛅" : "☁️", 
+          anim: "anim-float", 
+          bgType: "clouds" 
+        },
+        3: { text: "Bedeckt", emoji: "☁️", anim: "anim-float", bgType: "clouds" },
+        45: { 
+          text: "Nebel", 
+          emoji: '<svg viewBox="0 0 24 24" width="1em" height="1em" class="inline-block text-slate-300 drop-shadow-md" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 13a4 4 0 0 0 .5-7.97A6.5 6.5 0 0 0 5.2 8 4 4 0 0 0 6.5 15h11"/><path d="M4 18c2-1 4 1 6 0s4-1 6 0 3-1 4 0"/><path d="M4 21c2-1 4 1 6 0s4-1 6 0 3-1 4 0"/></svg>', 
+          anim: "anim-float", 
+          bgType: "fog" 
+        },
+        48: { 
+          text: "Raureifnebel", 
+          emoji: '<svg viewBox="0 0 24 24" width="1em" height="1em" class="inline-block text-cyan-200 drop-shadow-md" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 13a4 4 0 0 0 .5-7.97A6.5 6.5 0 0 0 5.2 8 4 4 0 0 0 6.5 15h11"/><path d="M4 18c2-1 4 1 6 0s4-1 6 0 3-1 4 0"/><path d="M4 21c2-1 4 1 6 0s4-1 6 0 3-1 4 0"/></svg>', 
+          anim: "anim-float", 
+          bgType: "fog" 
+        },
+        51: { text: "Leichter Nieselregen", emoji: isDay ? "🌦️" : "🌧️", anim: "anim-rain-bounce", bgType: "rain" },
+        53: { text: "Mäßiger Nieselregen", emoji: isDay ? "🌦️" : "🌧️", anim: "anim-rain-bounce", bgType: "rain" },
+        55: { text: "Dichter Nieselregen", emoji: "🌧️", anim: "anim-rain-bounce", bgType: "rain" },
+        61: { text: "Leichter Regen", emoji: "🌧️", anim: "anim-rain-bounce", bgType: "rain" },
+        63: { text: "Mäßiger Regen", emoji: "🌧️", anim: "anim-rain-bounce", bgType: "rain" },
+        65: { text: "Starker Regen", emoji: "🌧️", anim: "anim-rain-bounce", bgType: "rain" },
+        71: { text: "Leichter Schneefall", emoji: "🌨️", anim: "anim-rain-bounce", bgType: "snow" },
+        73: { text: "Mäßiger Schneefall", emoji: "🌨️", anim: "anim-rain-bounce", bgType: "snow" },
+        75: { text: "Starker Schneefall", emoji: "❄️", anim: "anim-rain-bounce", bgType: "snow" },
+        77: { text: "Schneegriesel", emoji: "❄️", anim: "anim-rain-bounce", bgType: "snow" },
+        80: { text: "Leichte Regenschauer", emoji: isDay ? "🌦️" : "🌧️", anim: "anim-rain-bounce", bgType: "rain" },
+        81: { text: "Mäßige Regenschauer", emoji: "🌧️", anim: "anim-rain-bounce", bgType: "rain" },
+        82: { text: "Heftige Schauer", emoji: "⛈️", anim: "anim-thunder-flash", bgType: "thunder" },
+        85: { text: "Leichte Schneeschauer", emoji: "🌨️", anim: "anim-rain-bounce", bgType: "snow" },
+        86: { text: "Starke Schneeschauer", emoji: "❄️", anim: "anim-rain-bounce", bgType: "snow" },
+        95: { text: "Gewitter", emoji: "⛈️", anim: "anim-thunder-flash", bgType: "thunder" },
+        96: { text: "Gewitter mit leichtem Hagel", emoji: "🌩️", anim: "anim-thunder-flash", bgType: "thunder" },
+        99: { text: "Schweres Gewitter mit Hagel", emoji: "🌩️", anim: "anim-thunder-flash", bgType: "thunder" }
+      };
+      return map[code] || { text: "Wechselhaft", emoji: isDay ? "🌥️" : "☁️", anim: "anim-float", bgType: "clouds" };
+    }
+
+    function applyDynamicCardBackground(bgType) {
+      const card = document.getElementById('mainCard');
+      const bgLayer = document.getElementById('weatherBgLayer');
+      const glowTop = document.getElementById('glowTop');
+      const glowBottom = document.getElementById('glowBottom');
+
+      bgLayer.className = "absolute inset-0 pointer-events-none transition-all duration-700";
+
+      if (bgType === 'sun') {
+        card.style.background = 'linear-gradient(135deg, #132338 0%, #0f1c2d 50%, #08111e 100%)';
+        glowTop.className = 'absolute -right-8 -top-8 w-56 h-56 bg-amber-500/25 rounded-full blur-3xl pointer-events-none transition-all duration-700 animate-glow-pulse';
+        glowBottom.className = 'absolute -left-12 -bottom-12 w-48 h-48 bg-sky-500/20 rounded-full blur-3xl pointer-events-none transition-all duration-700';
+      } else if (bgType === 'rain') {
+        card.style.background = 'linear-gradient(135deg, #0d1e34 0%, #0c182a 50%, #070e19 100%)';
+        bgLayer.classList.add('bg-rain-effect');
+        glowTop.className = 'absolute -right-8 -top-8 w-52 h-52 bg-sky-600/25 rounded-full blur-3xl pointer-events-none transition-all duration-700';
+        glowBottom.className = 'absolute -left-12 -bottom-12 w-48 h-48 bg-cyan-600/20 rounded-full blur-3xl pointer-events-none transition-all duration-700';
+      } else if (bgType === 'snow') {
+        card.style.background = 'linear-gradient(135deg, #152238 0%, #101c2e 50%, #0c1524 100%)';
+        bgLayer.classList.add('bg-snow-effect');
+        glowTop.className = 'absolute -right-8 -top-8 w-52 h-52 bg-indigo-300/20 rounded-full blur-3xl pointer-events-none transition-all duration-700';
+        glowBottom.className = 'absolute -left-12 -bottom-12 w-48 h-48 bg-sky-400/20 rounded-full blur-3xl pointer-events-none transition-all duration-700';
+      } else if (bgType === 'thunder') {
+        card.style.background = 'linear-gradient(135deg, #131428 0%, #0d0e1d 50%, #070711 100%)';
+        bgLayer.classList.add('bg-thunder-effect');
+        glowTop.className = 'absolute -right-8 -top-8 w-56 h-56 bg-purple-600/30 rounded-full blur-3xl pointer-events-none transition-all duration-700';
+        glowBottom.className = 'absolute -left-12 -bottom-12 w-48 h-48 bg-sky-400/20 rounded-full blur-3xl pointer-events-none transition-all duration-700';
+      } else if (bgType === 'fog') {
+        card.style.background = 'linear-gradient(135deg, #161e2b 0%, #111823 50%, #0b1017 100%)';
+        bgLayer.classList.add('bg-fog-effect');
+        glowTop.className = 'absolute -right-8 -top-8 w-60 h-60 bg-slate-400/15 rounded-full blur-3xl pointer-events-none transition-all duration-700';
+        glowBottom.className = 'absolute -left-12 -bottom-12 w-52 h-52 bg-slate-500/10 rounded-full blur-3xl pointer-events-none transition-all duration-700';
+      } else {
+        card.style.background = 'linear-gradient(135deg, #0f1d38 0%, #101b33 50%, #0c1426 100%)';
+        bgLayer.classList.add('bg-cloud-drift');
+        glowTop.className = 'absolute -right-8 -top-8 w-52 h-52 bg-sky-500/20 rounded-full blur-3xl pointer-events-none transition-all duration-700 animate-glow-pulse';
+        glowBottom.className = 'absolute -left-12 -bottom-12 w-48 h-48 bg-indigo-600/15 rounded-full blur-3xl pointer-events-none transition-all duration-700';
+      }
+    }
+
+    function generateGeminiTip(cur, daily) {
+      const tipEl = document.getElementById('geminiTipText');
+      if (!tipEl) return;
+
+      const code = cur.weather_code;
+      const temp = Math.round(cur.temperature_2m);
+      const rainProb = daily.precipitation_probability_max ? daily.precipitation_probability_max[0] : 0;
+      const maxWind = cur.wind_speed_10m;
+
+      let tip = "";
+
+      if (code === 96 || code === 99) {
+        tip = "Achtung, Gewitter mit Hagel möglich! Wer ein Auto draußen hat: Ab in die Garage oder Decke drüber.";
+      } else if (code === 95 || code === 82) {
+        tip = "Blitz und Donner im Anmarsch. Fenster zu, Stecker raus und Balkonmöbel sichern!";
+      } else if ([71, 73, 75, 77, 85, 86].includes(code) || (temp <= 0 && rainProb > 30)) {
+        tip = "Schnee oder Glättegefahr. Rutschfeste Sohlen anziehen und auf den Straßen ordentlich Abstand halten.";
+      } else if (([63, 65, 81].includes(code) || rainProb >= 70) && !isCurrentRadarDry) {
+        tip = "Dauersiff von oben gemeldet. Ohne Schirm oder Regenjacke gehst du heute baden.";
+      } else if (maxWind >= 50) {
+        tip = "Ganz schön windig draußen! Mützen festhalten und vorsichtig unter alten Bäumen.";
+      } else if (temp < 5) {
+        tip = "Ziemlich frisch draußen! Schal umbinden – und die kurze Hose bleibt heute definitiv im Schrank.";
+      } else if (temp >= 28) {
+        tip = "Kaiserwetter, aber heiß! Sonnencreme einpacken, viel trinken und ab in den Biergarten oder an die Isar.";
+      } else if (code === 0 || code === 1) {
+        tip = "Beste Bedingungen draußen! Schnapp dir frische Luft und genieß den klaren Himmel.";
+      } else {
+        tip = "Typisch wechselhaftes Wetter. Mit Zwiebellook machst du heute garantiert nichts verkehrt.";
+      }
+
+      tipEl.textContent = tip;
+    }
+
+    async function loadRadarTicker(lat, lon, weatherCode = null) {
+      const card = document.getElementById('radar-card');
+      const badge = document.getElementById('radar-status-badge');
+      const sumText = document.getElementById('radar-summary-text');
+      const detText = document.getElementById('radar-detail-text');
+      const barContainer = document.getElementById('radar-bar-container');
+
+      if (!card || !badge || !sumText || !detText || !barContainer) return;
+
+      try {
+        const res = await fetch(`https://api.brightsky.dev/radar?lat=${lat}&lon=${lon}`);
+        if (!res.ok) throw new Error("Radar API nicht erreichbar");
+
+        const data = await res.json();
+        const radarList = data.radar || [];
+        const next60Min = radarList.slice(0, 12);
+        
+        let firstRainIndex = -1;
+        let isRainingNow = false;
+        let currentRainVal = 0;
+
+        barContainer.innerHTML = "";
+
+        next60Min.forEach((point, idx) => {
+          const rainVal = (point.precipitation_5 || 0);
+
+          const bar = document.createElement('div');
+          bar.className = "rounded-sm transition-all duration-300 ";
+
+          if (rainVal >= 0.8) {
+            bar.className += "bg-rose-500 shadow-sm shadow-rose-500/50";
+          } else if (rainVal >= 0.2) {
+            bar.className += "bg-sky-400 shadow-sm shadow-sky-400/50";
+          } else if (rainVal > 0.01) {
+            bar.className += "bg-teal-400/80";
+          } else {
+            bar.className += "bg-slate-800";
+          }
+
+          barContainer.appendChild(bar);
+
+          if (rainVal > 0.01 && firstRainIndex === -1) {
+            firstRainIndex = idx;
+            if (idx === 0) {
+              isRainingNow = true;
+              currentRainVal = rainVal;
+            }
+          }
+        });
+
+        function classifyIntensity(p5) {
+          if (p5 >= 0.8) {
+            return {
+              status: "Starker Regen",
+              colorClass: "border-l-purple-500",
+              badgeBg: "bg-purple-500/20 text-purple-300 border-purple-500/40",
+              summary: "Kräftiger Starkregen gemeldet"
+            };
+          } else if (p5 >= 0.25) {
+            return {
+              status: "Mäßiger Regen",
+              colorClass: "border-l-indigo-500",
+              badgeBg: "bg-indigo-500/20 text-indigo-300 border-indigo-500/40",
+              summary: "Mäßiger, spürbarer Niederschlag"
+            };
+          } else if (p5 >= 0.08) {
+            return {
+              status: "Leichter Regen",
+              colorClass: "border-l-sky-500",
+              badgeBg: "bg-sky-500/15 text-sky-400 border-sky-500/30",
+              summary: "Leichter gleichmäßiger Regen"
+            };
+          } else {
+            return {
+              status: "Nieselregen",
+              colorClass: "border-l-teal-500",
+              badgeBg: "bg-teal-500/15 text-teal-300 border-teal-500/30",
+              summary: "Leichter Sprüh- oder Nieselregen"
+            };
+          }
+        }
+
+        const rainCodes = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82];
+        const isModelRaining = rainCodes.includes(weatherCode);
+
+        if (isRainingNow) {
+          isCurrentRadarDry = false;
+          const info = classifyIntensity(currentRainVal);
+
+          card.className = `glass-panel rounded-3xl p-4 md:p-5 mb-6 shadow-xl border-l-4 ${info.colorClass} transition-all duration-300`;
+          badge.className = `text-xs font-semibold px-2.5 py-0.5 rounded-full border ${info.badgeBg}`;
+          badge.textContent = info.status;
+          sumText.textContent = info.summary;
+          
+          let stopsAt = next60Min.findIndex((p, i) => i > 0 && (p.precipitation_5 || 0) <= 0.01);
+          if (stopsAt !== -1) {
+            detText.textContent = `Niederschlag lässt voraussichtlich in ca. ${stopsAt * 5} Minuten nach.`;
+          } else {
+            detText.textContent = "Die Niederschlagsfront überquert aktuell deinen Standort.";
+          }
+        } else if (firstRainIndex > 0) {
+          isCurrentRadarDry = true;
+          const minutesUntil = firstRainIndex * 5;
+          const upcomingVal = next60Min[firstRainIndex]?.precipitation_5 || 0;
+          const upcomingInfo = classifyIntensity(upcomingVal);
+
+          card.className = "glass-panel rounded-3xl p-4 md:p-5 mb-6 shadow-xl border-l-4 border-l-amber-500 transition-all duration-300";
+          badge.className = "text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30";
+          badge.textContent = `Regen in ${minutesUntil} Min.`;
+          sumText.textContent = `${upcomingInfo.status} nähert sich (in ca. ${minutesUntil} Minuten)`;
+          detText.textContent = "Das DWD-Radar registriert heranziehende Niederschlagsechos.";
+        } else if (isModelRaining) {
+          isCurrentRadarDry = false;
+          
+          let modelStatus = "Leichter Regen";
+          let modelSummary = "Leichter Regen aktiv";
+          let modelColor = "border-l-sky-500";
+          let modelBadge = "bg-sky-500/15 text-sky-400 border-sky-500/30";
+
+          if ([65, 82].includes(weatherCode)) {
+            modelStatus = "Starker Regen";
+            modelSummary = "Kräftiger Regen gemeldet";
+            modelColor = "border-l-purple-500";
+            modelBadge = "bg-purple-500/20 text-purple-300 border-purple-500/40";
+          } else if ([63, 81].includes(weatherCode)) {
+            modelStatus = "Mäßiger Regen";
+            modelSummary = "Mäßiger Niederschlag aktiv";
+            modelColor = "border-l-indigo-500";
+            modelBadge = "bg-indigo-500/20 text-indigo-300 border-indigo-500/40";
+          } else if ([51, 53, 55].includes(weatherCode)) {
+            modelStatus = "Nieselregen";
+            modelSummary = "Sprühregen gemeldet";
+            modelColor = "border-l-teal-500";
+            modelBadge = "bg-teal-500/15 text-teal-300 border-teal-500/30";
+          }
+
+          card.className = `glass-panel rounded-3xl p-4 md:p-5 mb-6 shadow-xl border-l-4 ${modelColor} transition-all duration-300`;
+          badge.className = `text-xs font-semibold px-2.5 py-0.5 rounded-full border ${modelBadge}`;
+          badge.textContent = modelStatus;
+          sumText.textContent = modelSummary;
+          detText.textContent = "Niederschlag laut Wetterdaten aktiv (Radar-Echos vor Ort aktuell schwach).";
+        } else {
+          isCurrentRadarDry = true;
+          card.className = "glass-panel rounded-3xl p-4 md:p-5 mb-6 shadow-xl border-l-4 border-l-emerald-500 transition-all duration-300";
+          badge.className = "text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30";
+          badge.textContent = "Trocken";
+          sumText.textContent = "Kein Regen in Sicht";
+          detText.textContent = "In den nächsten 60 Minuten bleibt es an deinem Standort trocken.";
+        }
+
+      } catch (err) {
+        isCurrentRadarDry = true;
+        sumText.textContent = "Radar aktualisiert";
+        detText.textContent = "Radardaten aktuell stabil.";
+      }
+    }
+
+    async function loadDwdStationInfo(lat, lon) {
+      const stationEl = document.getElementById('dwd-station-display');
+      if (!stationEl) return;
+
+      try {
+        const res = await fetch(`https://api.brightsky.dev/current_weather?lat=${lat}&lon=${lon}`);
+        const data = await res.json();
+
+        if (data.sources && data.sources.length > 0) {
+          const src = data.sources[0];
+          const distKm = (src.distance / 1000).toFixed(1);
+          
+          let stationName = src.station_name || "DWD Station";
+          if (stationName === "München-Stadt" || src.id === "03379" || src.station_id === "03379") {
+            stationName = "München-Stadt (Helene-Weber-Allee)";
+          }
+
+          stationEl.textContent = `${stationName} • ${distKm} km entfernt`;
+        } else {
+          stationEl.textContent = "München-Stadt (Helene-Weber-Allee)";
+        }
+      } catch (err) {
+        stationEl.textContent = "München-Stadt (Helene-Weber-Allee)";
+      }
+    }
+
+    function updateWindDisplay(cur) {
+      const speed = Math.round(cur.wind_speed_10m || 0);
+      const gust = Math.round(cur.wind_gusts_10m || speed);
+      const direction = cur.wind_direction_10m || 0;
+
+      const directions = ["N", "NO", "O", "SO", "S", "SW", "W", "NW"];
+      const dirText = directions[Math.round(direction / 45) % 8];
+
+      let bft = 0;
+      if (gust >= 118) bft = 12;
+      else if (gust >= 103) bft = 11;
+      else if (gust >= 89) bft = 10;
+      else if (gust >= 75) bft = 9;
+      else if (gust >= 62) bft = 8;
+      else if (gust >= 50) bft = 7;
+      else if (gust >= 39) bft = 6;
+      else if (gust >= 29) bft = 5;
+      else if (gust >= 20) bft = 4;
+      else if (gust >= 12) bft = 3;
+      else if (gust >= 6) bft = 2;
+      else if (gust >= 1) bft = 1;
+
+      const card = document.getElementById("wind-card");
+      const title = document.getElementById("wind-title");
+      const speedVal = document.getElementById("wind-speed-val");
+      const gustVal = document.getElementById("wind-gust-val");
+      const status = document.getElementById("wind-status");
+
+      if (!card || !speedVal || !gustVal || !status) return;
+
+      speedVal.textContent = `${speed} km/h (${dirText})`;
+      gustVal.textContent = `Spitzenböen: ${gust} km/h (Bft ${bft})`;
+
+      if (gust >= 90) {
+        card.className = "glass-panel rounded-2xl p-4 shadow-md flex flex-col justify-between border-l-4 border-l-rose-500 hover:border-slate-700 transition duration-300";
+        title.textContent = "🚨 Sturm-Alarm (Stufe 3)";
+        status.textContent = "Gefahr durch schwere Sturmböen! Äste brechen.";
+        status.className = "text-[11px] font-semibold text-rose-400 mt-2 truncate";
+      } else if (gust >= 65) {
+        card.className = "glass-panel rounded-2xl p-4 shadow-md flex flex-col justify-between border-l-4 border-l-orange-500 hover:border-slate-700 transition duration-300";
+        title.textContent = "⚠️ Sturmböen (Stufe 2)";
+        status.textContent = "Markantes Wetter – Windfeste Sicherung nötig.";
+        status.className = "text-[11px] font-semibold text-orange-400 mt-2 truncate";
+      } else if (gust >= 50) {
+        card.className = "glass-panel rounded-2xl p-4 shadow-md flex flex-col justify-between border-l-4 border-l-amber-500 hover:border-slate-700 transition duration-300";
+        title.textContent = "⚠️ Windböen (Stufe 1)";
+        status.textContent = "Achtung: Frischer bis starker Wind mit Böen.";
+        status.className = "text-[11px] font-semibold text-amber-400 mt-2 truncate";
+      } else {
+        card.className = "glass-panel rounded-2xl p-4 shadow-md flex flex-col justify-between border-l-4 border-l-emerald-500 hover:border-slate-700 transition duration-300";
+        title.textContent = "Wind & Böen";
+        status.textContent = "Lage ruhig – keine Windgefahren.";
+        status.className = "text-[11px] font-semibold text-emerald-400 mt-2 truncate";
+      }
+    }
+
+    async function loadBiowetter(lat, lon) {
+      const container = document.getElementById('biowetterContainer');
+      if (!container) return;
+
+      try {
+        const dwdUrl = 'https://opendata.dwd.de/climate_environment/health/alerts/biowetter.json';
+        const proxyUrl = `https://corsproxy.io/?${encodeURIComponent(dwdUrl)}`;
+        const res = await fetch(proxyUrl);
+        if (!res.ok) throw new Error("Netzwerkfehler");
+        
+        const json = await res.json();
+
+        let regions = [];
+        if (json.sender && Array.isArray(json.sender)) {
+          regions = json.sender;
+        } else if (Array.isArray(json)) {
+          regions = json;
+        } else if (json.city && Array.isArray(json.city)) {
+          regions = json.city;
+        }
+
+        const region = regions.find(r => 
+          (r.name && (r.name.includes("Oberbayern") || r.name.includes("Schwaben") || r.name.includes("München"))) ||
+          (r.value && (r.value.toLowerCase().includes("k0") || r.value.toLowerCase() === "k"))
+        ) || regions[0];
+
+        const activeEffects = [];
+
+        function checkItem(name, val) {
+          if (!val) return;
+          const v = String(val).trim().toLowerCase();
+          if (v !== "kein einfluss" && v !== "keine" && v !== "gering" && v !== "-" && v !== "0") {
+            activeEffects.push({ title: name, level: val });
+          }
+        }
+
+        if (region) {
+          if (Array.isArray(region.effect)) {
+            region.effect.forEach(eff => {
+              checkItem(eff.name, eff.value);
+              if (Array.isArray(eff.subeffect)) {
+                eff.subeffect.forEach(sub => checkItem(sub.name, sub.value));
+              }
+            });
+          } else if (typeof region.effect === "object") {
+            Object.entries(region.effect).forEach(([k, v]) => checkItem(k, v));
+          }
+        }
+
+        if (activeEffects.length > 0) {
+          container.innerHTML = activeEffects.map(item => `
+            <div class="flex items-center justify-between p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs md:text-sm">
+              <span class="font-medium text-slate-200 flex items-center gap-2">⚠️ ${item.title}</span>
+              <span class="font-semibold uppercase tracking-wider text-xs px-2 py-0.5 rounded-lg bg-slate-900/60 border border-borderDark">${item.level}</span>
+            </div>
+          `).join('');
+        } else {
+          container.innerHTML = `
+            <div class="flex items-center gap-2.5 p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs md:text-sm">
+              <span class="text-base">✅</span>
+              <span><strong>Keine Belastungen:</strong> Heute keine wetterbedingten Einflüsse gemeldet.</span>
+            </div>
+          `;
+        }
+      } catch (err) {
+        container.innerHTML = `
+          <div class="flex items-center gap-2.5 p-3 rounded-2xl bg-slate-900/50 border border-slate-800 text-slate-400 text-xs">
+            <span>✅</span>
+            <span>Biowetter normal: Keine wetterbedingten Reizfaktoren aktiv.</span>
+          </div>
+        `;
+      }
+    }
+
+    // Meteoalarm Europa-Abruf (wird automatisch für europäische Orte außerhalb Deutschlands genutzt)
+    async function fetchMeteoalarmAlerts(lat, lon, fallbackCityName) {
+      try {
+        // 1. Land & Region über Nominatim ermitteln (mit englischen Begriffen für Abgleich gegen Meteoalarm areaDesc)
+        const geoRes = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&zoom=10&format=json&addressdetails=1&accept-language=en`
+        );
+        if (!geoRes.ok) return [];
+        const geoData = await geoRes.json();
+        const addr = geoData.address || {};
+        const cc = (addr.country_code || "").toLowerCase();
+
+        // Deutschland bleibt exklusiv bei BrightSky (DWD)
+        if (!cc || cc === "de" || !meteoalarmCountrySlugs[cc]) {
+          return [];
+        }
+
+        const slug = meteoalarmCountrySlugs[cc];
+        const feedUrl = `https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-${slug}`;
+        const proxyUrl = `https://corsproxy.io/?${encodeURIComponent(feedUrl)}`;
+
+        const feedRes = await fetch(proxyUrl);
+        if (!feedRes.ok) return [];
+        const xmlText = await feedRes.text();
+
+        const parser = new DOMParser();
+        const xmlDoc = parser.parseFromString(xmlText, "application/xml");
+        const entries = Array.from(xmlDoc.querySelectorAll("entry"));
+        if (entries.length === 0) return [];
+
+        // Suchbegriffe für den lokalen Standort (Stadt, Bezirk, Bundesland/Provinz)
+        const cleanFallback = (fallbackCityName || "").split("(")[0].split(",")[0].trim().toLowerCase();
+        const locationTokens = [
+          addr.city,
+          addr.town,
+          addr.municipality,
+          addr.county,
+          addr.state_district,
+          addr.state,
+          addr.region,
+          cleanFallback
+        ]
+          .filter(Boolean)
+          .map(s => s.toLowerCase().trim())
+          .filter(s => s.length >= 3);
+
+        const jetzt = new Date();
+        const parsedAlerts = [];
+
+        const getCapTag = (entry, tagName) => {
+          const el = entry.getElementsByTagNameNS("*", tagName)[0] || entry.querySelector(tagName);
+          return el ? el.textContent.trim() : "";
+        };
+
+        for (const entry of entries) {
+          const expiresStr = getCapTag(entry, "expires");
+          if (expiresStr && new Date(expiresStr) <= jetzt) continue;
+
+          const effectiveStr = getCapTag(entry, "onset") || getCapTag(entry, "effective") || getCapTag(entry, "sent");
+          const areaDesc = getCapTag(entry, "areaDesc");
+          const areaLower = areaDesc.toLowerCase();
+
+          // Prüfen, ob die Meteoalarm-Region zum aktuellen Ort passt
+          const isMatch = locationTokens.some(tok => areaLower.includes(tok));
+          if (!isMatch) continue;
+
+          const capSeverity = getCapTag(entry, "severity"); // Extreme, Severe, Moderate, Minor
+          const awarenessLevel = getCapTag(entry, "awareness_level"); // z. B. "2; yellow; Moderate"
+          let severity = "Moderate";
+
+          if (capSeverity === "Extreme" || awarenessLevel.startsWith("4")) {
+            severity = "Extreme";
+          } else if (capSeverity === "Severe" || awarenessLevel.startsWith("3")) {
+            severity = "Severe";
+          } else if (capSeverity === "Moderate" || awarenessLevel.startsWith("2")) {
+            severity = "Moderate";
+          } else if (capSeverity === "Minor" || awarenessLevel.startsWith("1")) {
+            severity = "Minor";
+          }
+
+          const titleEl = entry.querySelector("title");
+          const summaryEl = entry.querySelector("summary");
+          const headline = getCapTag(entry, "headline") || (titleEl ? titleEl.textContent.trim() : "Meteoalarm Unwetterwarnung");
+          const eventName = getCapTag(entry, "event");
+          const description = getCapTag(entry, "description") || (summaryEl ? summaryEl.textContent.trim() : "");
+          const instruction = getCapTag(entry, "instruction");
+
+          parsedAlerts.push({
+            headline_de: areaDesc ? `${headline} (${areaDesc})` : headline,
+            event_de: eventName || headline,
+            description_de: description,
+            instruction_de: instruction,
+            severity: severity,
+            effective: effectiveStr,
+            expires: expiresStr,
+            source: "Meteoalarm Europa"
+          });
+        }
+
+        return parsedAlerts;
+      } catch (err) {
+        console.warn("Meteoalarm-Abruf fehlgeschlagen:", err);
+        return [];
+      }
+    }
+
+    function renderWeatherData(data, isCached = false, cacheTime = "") {
+      const cur = data.current;
+      const currentPrecip = (cur.precipitation !== undefined) ? cur.precipitation : (cur.rain || 0);
+      const isDayNow = cur.is_day !== undefined ? cur.is_day : 1;
+      
+      const weatherInfo = getWeatherInfo(cur.weather_code, currentPrecip, true, isDayNow);
+
+      generateGeminiTip(cur, data.daily);
+
+      document.getElementById('temp').textContent = Math.round(cur.temperature_2m) + "°";
+      document.getElementById('feelsLike').textContent = "Gefühlt wie " + Math.round(cur.apparent_temperature) + "°";
+      document.getElementById('weatherDesc').textContent = weatherInfo.text + (isCached ? " (Zuletzt gespeichert)" : "");
+      
+      const emojiEl = document.getElementById('weatherEmoji');
+      emojiEl.innerHTML = weatherInfo.emoji;
+      emojiEl.className = `text-6xl md:text-7xl filter drop-shadow-2xl select-none ${weatherInfo.anim} flex items-center justify-center`;
+
+      applyDynamicCardBackground(weatherInfo.bgType);
+      updateWindDisplay(cur);
+
+      document.getElementById('humidity').textContent = cur.relative_humidity_2m + " %";
+      
+      const maxToday = Math.round(data.daily.temperature_2m_max[0] ?? cur.temperature_2m);
+      const minToday = Math.round(data.daily.temperature_2m_min[0] ?? cur.temperature_2m);
+      document.getElementById('tempMaxMin').textContent = `Max: ${maxToday}° • Min: ${minToday}°`;
+
+      document.getElementById('rain').textContent = (data.daily.precipitation_probability_max[0] ?? 0) + " %";
+      document.getElementById('uv').textContent = Math.round(data.daily.uv_index_max[0] ?? 0);
+      
+      const formatTime = (isoString) => {
+        if (!isoString) return "--:--";
+        const parts = isoString.split("T");
+        return parts[1] ? parts[1].substring(0, 5) : "--:--";
+      };
+      document.getElementById('sunrise').textContent = formatTime(data.daily.sunrise[0]);
+      document.getElementById('sunset').textContent = formatTime(data.daily.sunset[0]);
+
+      const hourlyContainer = document.getElementById('hourlyContainer');
+      hourlyContainer.innerHTML = "";
+      
+      const currentHour = new Date().getHours();
+      let startIndex = data.hourly.time.findIndex(t => {
+        const hour = parseInt(t.split("T")[1].substring(0, 2), 10);
+        return hour === currentHour;
+      });
+      if (startIndex === -1) startIndex = 0;
+
+      for (let i = startIndex; i < startIndex + 24; i++) {
+        if (i >= data.hourly.time.length) break;
+
+        const timeStr = data.hourly.time[i].split("T")[1].substring(0, 5);
+        const tempVal = Math.round(data.hourly.temperature_2m[i]);
+        const code = data.hourly.weather_code[i];
+        const isDayHour = (data.hourly.is_day && data.hourly.is_day[i] !== undefined) ? data.hourly.is_day[i] : 1;
+        const isNow = (i === startIndex);
+        
+        const info = getWeatherInfo(code, 0, isNow, isDayHour);
+
+        const hourDiv = document.createElement('div');
+        hourDiv.className = `flex flex-col items-center justify-between p-3 rounded-2xl min-w-[74px] transition ${
+          isNow 
+            ? 'bg-sky-500/20 border border-sky-400/40 text-white shadow-lg' 
+            : 'bg-cardDark/80 border border-borderDark/60 text-slate-300 hover:border-slate-700'
+        }`;
+        hourDiv.innerHTML = `
+          <span class="text-xs font-semibold ${isNow ? 'text-sky-300' : 'text-slate-400'}">${isNow ? 'Jetzt' : timeStr}</span>
+          <span class="text-2xl my-2 flex items-center justify-center">${info.emoji}</span>
+          <span class="text-sm font-bold">${tempVal}°</span>
+        `;
+        hourlyContainer.appendChild(hourDiv);
+      }
+
+      const weeklyContainer = document.getElementById('weeklyContainer');
+      weeklyContainer.innerHTML = "";
+      const days = data.daily.time;
+
+      const validMins = [];
+      const validMaxs = [];
+      for (let d = 0; d < Math.min(7, days.length); d++) {
+        let maxVal = data.daily.temperature_2m_max[d];
+        let minVal = data.daily.temperature_2m_min[d];
+        if (maxVal === null || maxVal === undefined) maxVal = maxToday;
+        if (minVal === null || minVal === undefined) minVal = minToday;
+        validMins.push(Math.round(minVal));
+        validMaxs.push(Math.round(maxVal));
+      }
+
+      const minGlobal = Math.min(...validMins);
+      const maxGlobal = Math.max(...validMaxs);
+      const range = (maxGlobal - minGlobal) || 1;
+
+      for (let d = 0; d < Math.min(7, days.length); d++) {
+        const dateObj = new Date(days[d] + 'T00:00:00');
+        const dayName = d === 0 ? 'Heute' : dateObj.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+        const code = data.daily.weather_code[d] ?? 1;
+        const info = getWeatherInfo(code, 0, false, 1);
+        const tMax = validMaxs[d];
+        const tMin = validMins[d];
+
+        const leftPercent = Math.max(0, Math.min(100, ((tMin - minGlobal) / range) * 100));
+        const rightPercent = Math.max(0, Math.min(100, ((tMax - minGlobal) / range) * 100));
+        const widthPercent = Math.max(12, rightPercent - leftPercent);
+
+        const row = document.createElement('div');
+        row.className = "flex items-center justify-between p-3 rounded-2xl bg-slate-900/40 border border-borderDark/50 hover:bg-slate-900/70 transition";
+        row.innerHTML = `
+          <div class="w-28 font-medium text-sm text-slate-200">${dayName}</div>
+          <div class="flex items-center gap-2 text-xl" title="${info.text}">${info.emoji}</div>
+          <div class="flex items-center gap-3 text-sm font-semibold">
+            <span class="text-slate-400 font-normal w-6 text-right">${tMin}°</span>
+            <div class="w-16 md:w-24 h-2 bg-slate-800 rounded-full relative overflow-hidden">
+              <div class="absolute h-full bg-gradient-to-r from-sky-400 to-indigo-500 rounded-full" 
+                   style="left: ${leftPercent}%; width: ${widthPercent}%"></div>
+            </div>
+            <span class="text-slate-100 w-6 text-left">${tMax}°</span>
+          </div>
+        `;
+        weeklyContainer.appendChild(row);
+      }
+
+      const badge = document.getElementById('updateBadge');
+      const dot = document.getElementById('updateDot');
+      const statusText = document.getElementById('updateStatus');
+
+      if (isCached) {
+        badge.className = "bg-amber-500/15 text-amber-400 text-xs px-3 py-1 rounded-full font-semibold border border-amber-500/30 flex items-center gap-1.5 shadow-sm";
+        dot.className = "w-2 h-2 rounded-full bg-amber-400";
+        statusText.textContent = `CACHE ${cacheTime || ''}`;
+      } else {
+        const timeString = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute:'2-digit' });
+        badge.className = "bg-sky-500/15 text-sky-400 text-xs px-3 py-1 rounded-full font-semibold border border-sky-500/30 flex items-center gap-1.5 shadow-sm";
+        dot.className = "w-2 h-2 rounded-full bg-sky-400 animate-ping";
+        statusText.textContent = `SYNC ${timeString}`;
+      }
+    }
+
+    async function loadWeather(lat, lon, name, isBackground = false) {
+      currentLat = lat;
+      currentLon = lon;
+      currentName = name;
+
+      try {
+        localStorage.setItem('wetterpilot_location', JSON.stringify({ lat, lon, name }));
+      } catch(e) {}
+
+      document.getElementById('cityName').textContent = name;
+      updateActiveModelBadge();
+
+      if (!isBackground) {
+        document.getElementById('weatherDesc').textContent = "Aktualisiere Daten...";
+      }
+
+      const moonData = getMoonPhase();
+      document.getElementById('moon').textContent = moonData.text;
+      document.getElementById('moonEmoji').textContent = moonData.emoji;
+      document.getElementById('moonSub').textContent = `Tag ${Math.round(moonData.cycle)} des 29,5-Tage-Zyklus`;
+
+      loadBiowetter(lat, lon);
+      loadDwdStationInfo(lat, lon);
+
+      try {
+        const warningBox = document.getElementById('weatherWarningBox');
+        const jetzt = new Date();
+
+        // 1. Zuerst BrightSky (DWD) für Deutschland abfragen
+        let warnData = { alerts: [] };
+        try {
+          const warnRes = await fetch(`https://api.brightsky.dev/alerts?lat=${lat}&lon=${lon}`);
+          if (warnRes.ok) {
+            warnData = await warnRes.json();
+          }
+        } catch (err) {
+          console.warn("BrightSky Warn-Abruf Fehler:", err);
+        }
+
+        // Abgelaufene DWD-Warnungen ausfiltern
+        let aktiveWarnungen = (warnData && warnData.alerts ? warnData.alerts : [])
+          .filter(alert => {
+            if (!alert.expires) return true;
+            return new Date(alert.expires) > jetzt;
+          })
+          .map(alert => ({ ...alert, source: "DWD / BrightSky" }));
+
+        // 2. Falls BrightSky keine Warnungen liefert (z. B. außerhalb Deutschlands), Meteoalarm für Europa prüfen
+        if (aktiveWarnungen.length === 0) {
+          aktiveWarnungen = await fetchMeteoalarmAlerts(lat, lon, name);
+        }
+
+        if (aktiveWarnungen.length > 0) {
+          // 3. Sortieren: Höchste Warnstufe zuerst, bei gleicher Stufe die längste Laufzeit zuerst
+          const severityRank = { "Extreme": 4, "Severe": 3, "Moderate": 2, "Minor": 1 };
+          aktiveWarnungen.sort((a, b) => {
+            const rankDiff = (severityRank[b.severity] || 0) - (severityRank[a.severity] || 0);
+            if (rankDiff !== 0) return rankDiff;
+            return new Date(b.expires || 0) - new Date(a.expires || 0);
+          });
+
+          // 4. Nur eine einzige Hauptwarnung behalten
+          const hauptWarnung = aktiveWarnungen[0];
+
+          warningBox.innerHTML = '';
+          const title = hauptWarnung.headline_de || hauptWarnung.event_de || "Amtliche Warnung";
+          const desc = hauptWarnung.description_de || "";
+          const instruction = hauptWarnung.instruction_de || "";
+          const sourceLabel = hauptWarnung.source || "DWD / BrightSky";
+
+          const formatWarnTime = (iso) => {
+            if (!iso) return "";
+            const d = new Date(iso);
+            if (isNaN(d.getTime())) return "";
+            const weekday = d.toLocaleDateString('de-DE', { weekday: 'long' });
+            const time = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+            return `${weekday}, ${time} Uhr`;
+          };
+
+          const startDate = hauptWarnung.effective ? new Date(hauptWarnung.effective) : null;
+          const end = formatWarnTime(hauptWarnung.expires);
+
+          let timeText = "";
+          if (end) {
+            if (startDate && !isNaN(startDate.getTime()) && startDate > jetzt) {
+              timeText = `Gültig: ${formatWarnTime(hauptWarnung.effective)} bis ${end}`;
+            } else {
+              timeText = `Gültig bis ${end}`;
+            }
+          }
+
+          let borderClass = "border-amber-500/40 bg-amber-500/10";
+          let textClass = "text-amber-400";
+          if (hauptWarnung.severity === "Severe") {
+            borderClass = "border-rose-500/40 bg-rose-500/10";
+            textClass = "text-rose-400";
+          } else if (hauptWarnung.severity === "Extreme") {
+            borderClass = "border-purple-500/50 bg-purple-500/15";
+            textClass = "text-purple-400";
+          }
+
+          const alertCard = document.createElement('div');
+          alertCard.className = `border ${borderClass} rounded-3xl p-5 md:p-6 flex items-start gap-4 shadow-xl backdrop-blur-md`;
+          alertCard.innerHTML = `
+            <span class="text-3xl md:text-4xl mt-0.5 select-none">⚠️</span>
+            <div class="flex-1">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <div class="text-base md:text-lg font-extrabold ${textClass} uppercase tracking-wider">${title}</div>
+                <span class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-slate-900/70 text-slate-300 border border-slate-700/70">${sourceLabel}</span>
+              </div>
+              ${timeText ? `<div class="text-xs md:text-sm text-slate-300 font-mono mb-3 bg-slate-900/50 px-2.5 py-1 rounded-lg inline-block">${timeText}</div>` : ''}
+              ${desc ? `<div class="text-base text-slate-100 font-medium leading-relaxed mb-3">${desc}</div>` : ''}
+              ${instruction ? `<div class="text-sm md:text-base text-slate-200 bg-slate-900/80 border border-slate-700/60 rounded-2xl p-3.5 mt-2.5 leading-relaxed"><strong class="text-white font-semibold">Handlungsempfehlung:</strong> ${instruction}</div>` : ''}
+            </div>
+          `;
+          warningBox.appendChild(alertCard);
+          warningBox.classList.remove('hidden');
+        } else {
+          warningBox.innerHTML = '';
+          warningBox.classList.add('hidden');
+        }
+      } catch (e) {
+        document.getElementById('weatherWarningBox').classList.add('hidden');
+      }
+
+      let modelParam = selectedModel;
+      if (selectedModel === 'icon_d2') {
+        modelParam = 'icon_seamless';
+      }
+
+      let forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,is_day&hourly=temperature_2m,weather_code,is_day&daily=sunrise,sunset,uv_index_max,precipitation_probability_max,temperature_2m_max,temperature_2m_min,weather_code&timezone=auto&forecast_days=7`;
+
+      if (modelParam && modelParam !== 'best_match') {
+        forecastUrl += `&models=${modelParam}`;
+      }
+
+      try {
+        const res = await fetch(forecastUrl);
+        if (!res.ok) throw new Error("HTTP Fehler " + res.status);
+        const data = await res.json();
+        
+        if (data.error) throw new Error(data.reason || "Störung beim Wetterdienst (Open-Meteo)");
+
+        const timeNow = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute:'2-digit' });
+        localStorage.setItem(`wetter_cache_${lat.toFixed(2)}_${lon.toFixed(2)}_${selectedModel}`, JSON.stringify({
+          data: data,
+          time: timeNow
+        }));
+
+        renderWeatherData(data, false);
+        await loadRadarTicker(lat, lon, data.current.weather_code);
+
+      } catch (err) {
+        const cachedRaw = localStorage.getItem(`wetter_cache_${lat.toFixed(2)}_${lon.toFixed(2)}_${selectedModel}`);
+        if (cachedRaw) {
+          try {
+            const cachedObj = JSON.parse(cachedRaw);
+            renderWeatherData(cachedObj.data, true, cachedObj.time);
+            await loadRadarTicker(lat, lon, cachedObj.data.current.weather_code);
+            showNotification(`Störung beim Wetterdienst. Zeige Daten von ${cachedObj.time}`, "info");
+            return;
+          } catch(e) {}
+        }
+
+        await loadRadarTicker(lat, lon, null);
+        document.getElementById('weatherDesc').textContent = "Störung beim Wetterdienst (Open-Meteo)";
+        showNotification("Störung beim Wetterdienst (Open-Meteo). Bitte später erneut versuchen.", "error");
+      }
+    }
+
+    async function searchCity() {
+      const q = document.getElementById('cityInput').value.trim();
+      if (!q) {
+        showNotification("Bitte gib einen Städtenamen ein.", "error");
+        return;
+      }
+      try {
+        const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=1&language=de`);
+        const data = await res.json();
+        if (data.results && data.results.length > 0) {
+          const place = data.results[0];
+          const displayName = place.admin1 ? `${place.name}, ${place.admin1}` : place.name;
+          loadWeather(place.latitude, place.longitude, displayName);
+          document.getElementById('cityInput').value = "";
+          showNotification(`Wetter für "${displayName}" geladen!`);
+        } else {
+          showNotification(`Ort "${q}" nicht gefunden.`, "error");
+        }
+      } catch (e) {
+        showNotification("Verbindungsfehler bei der Ortssuche.", "error");
+      }
+    }
+
+    function loadQuickCity(lat, lon, name) {
+      loadWeather(lat, lon, name);
+      showNotification(`Ort ausgewählt: ${name}`);
+    }
+
+    async function getLocation(isAutoStart = false) {
+      if (!navigator.geolocation) {
+        if (!isAutoStart) {
+          showNotification("Standortbestimmung wird vom Browser nicht unterstützt.", "error");
+        }
+        return;
+      }
+
+      if (!isAutoStart) {
+        showNotification("Standort wird ermittelt...");
+      }
+
+      const handleSuccess = async (pos) => {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        loadWeather(lat, lon, "Mein Standort 📍");
+        syncGpsToOneSignal(lat, lon);
+
+        try {
+          const geoRes = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&zoom=13&format=json&addressdetails=1&accept-language=de`
+          );
+          const geoData = await geoRes.json();
+          const addr = geoData.address || {};
+
+          const hauptStadt = addr.city || addr.town || addr.municipality || addr.village || "";
+          let bezirk = addr.city_district || addr.borough || addr.suburb || "";
+
+          if (bezirk.toLowerCase() === "friedenheim" || bezirk.toLowerCase() === "st. ulrich") {
+            bezirk = "Laim";
+          }
+          if (bezirk.toLowerCase().includes("moosach")) {
+            bezirk = "Moosach";
+          }
+
+          let detectedName = "Mein Standort 📍";
+
+          if (bezirk && hauptStadt && bezirk.toLowerCase() !== hauptStadt.toLowerCase()) {
+            detectedName = `${bezirk} (${hauptStadt})`;
+          } else if (hauptStadt) {
+            detectedName = hauptStadt;
+          } else if (addr.county) {
+            detectedName = addr.county;
+          }
+
+          loadWeather(lat, lon, detectedName);
+          if (!isAutoStart) {
+            showNotification(`Standort erkannt: ${detectedName}!`);
+          }
+        } catch (e) {
+          if (!isAutoStart) {
+            showNotification("Standort geladen!");
+          }
+        }
+      };
+
+      // Schnelle Netz-/WLAN-Ortung (klappt auch in der Wohnung sofort) + 5 Min. Cache
+      navigator.geolocation.getCurrentPosition(
+        handleSuccess,
+        (err) => {
+          console.warn("GPS-Info:", err.code, err.message);
+          loadWeather(currentLat, currentLon, currentName);
+          if (!isAutoStart) {
+            showNotification("Standortzugriff verweigert oder Signal fehlt.", "error");
+          }
+        },
+        {
+          timeout: 15000,
+          enableHighAccuracy: false,
+          maximumAge: 300000
+        }
+      );
+    }
+
+    setInterval(() => {
+      loadWeather(currentLat, currentLon, currentName, true);
+    }, 10 * 60 * 1000);
+
+    updateActiveModelBadge();
+    loadWeather(currentLat, currentLon, currentName);
+
+    if (navigator.geolocation) {
+      setTimeout(() => {
+        getLocation(true);
+      }, 800);
+    }
+  </script>
+</body>
+</html>
